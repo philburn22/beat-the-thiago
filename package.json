@@ -1,0 +1,18 @@
+{
+  "name": "beat-the-thiago",
+  "version": "1.0.0",
+  "description": "Beat the Thiago: punch Professor Thiago with ESP32 + MPU6050 accelerometer gloves",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "aedes": "^0.51.3",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.4",
+    "pg": "^8.16.3"
+  }
+}

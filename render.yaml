@@ -1,0 +1,25 @@
+# Deploy using Render Dashboard > New > Blueprint.
+# The Node web service serves BOTH the frontend and backend.
+services:
+  - type: web
+    name: beat-the-thiago
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BRIDGE_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: beat-the-thiago-db
+          property: connectionString
+
+databases:
+  - name: beat-the-thiago-db
+    plan: free
+    databaseName: thiago
+    user: thiago
