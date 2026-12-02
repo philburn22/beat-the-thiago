@@ -62,9 +62,11 @@ let stats, upgrades, owned, equipped;
 // Hand used when clicking Thiago
 let clickHand = "right";
 let greatJobShown = false;
+let koTimer;
 
 // Reset game
 function resetGame() {
+  clearTimeout(koTimer);
   level = 1;
   coins = 0;
   thiagoMaxHP = hpForLevel(level);
@@ -121,7 +123,7 @@ const unlockBody   = document.getElementById("unlock-body");
 
 // Handle a punch from any input
 function handlePunch(hand, punch) {
-  if (koPause) return;
+  if (koPause || !progressReady) return;
   startAudio();
 
   const move = MOVES[punch.dir] || MOVES.right;
@@ -250,7 +252,7 @@ function knockOut() {
   }
 
   // Respawn Thiago
-  setTimeout(function () {
+  koTimer = setTimeout(function () {
     thiagoMaxHP = hpForLevel(level);
     thiagoHP = thiagoMaxHP;
     thiagoWrap.classList.remove("ko");
@@ -356,6 +358,7 @@ function renderShop() {
 
 // Buy upgrade
 upgradeBody.addEventListener("click", function (event) {
+  if (!progressReady) return;
   const id = event.target.dataset.upgrade;
   if (!id) return;
   const up = UPGRADES.find(function (u) { return u.id === id; });
@@ -371,6 +374,7 @@ upgradeBody.addEventListener("click", function (event) {
 
 // Buy / equip unlock
 unlockBody.addEventListener("click", function (event) {
+  if (!progressReady) return;
   const buyId = event.target.dataset.unlock;
   const equipId = event.target.dataset.equip;
 
@@ -405,6 +409,7 @@ function renderAll() {
   renderHUD();
   renderStats();
   renderShop();
+  if (progressReady) saveProgress();
 }
 
 function renderHUD() {
@@ -535,7 +540,7 @@ document.getElementById("test-left").addEventListener("click", function () { tes
 document.getElementById("test-right").addEventListener("click", function () { testPunch("right"); });
 
 document.getElementById("reset-button").addEventListener("click", function () {
-  if (confirm("Reset level, coins, and unlocks?")) resetGame();
+  if (progressReady && confirm("Reset level, coins, and unlocks?")) resetGame();
 });
 
 thiagoImg.addEventListener("click", function () {
@@ -586,7 +591,68 @@ function showGloveStatus(status) {
 document.addEventListener("pointerdown", startAudio, { once: true });
 document.addEventListener("keydown", startAudio, { once: true });
 
-// Start
-resetGame();
-connectGloves();
+// Start after restoring persistent progression.
+let progressReady = false;
+let playerId, pending, revision = 0, syncing = false;
+const progressKey = "thiago.progress.v1";
+function snapshotProgress() {
+  return {level, coins, hp: koPause ? hpForLevel(level) : Math.max(1,thiagoHP),
+    stats, upgrades, owned, equipped, greatJobShown};
+}
+function restoreProgress(s) {
+  level = s.level; coins = s.coins; thiagoMaxHP = hpForLevel(level); thiagoHP = s.hp;
+  stats = s.stats; upgrades = s.upgrades; owned = s.owned; equipped = s.equipped;
+  greatJobShown = s.greatJobShown; applyEquipped(); renderAll();
+}
+function cacheProgress(record) {
+  try { localStorage.setItem(progressKey, JSON.stringify(record)); }
+  catch(e) { console.warn("Local progress storage unavailable", e); }
+}
+function saveProgress() {
+  if (!playerId) return;
+  revision = Math.max(Date.now(), revision + 1);
+  pending = {revision, state: JSON.parse(JSON.stringify(snapshotProgress()))};
+  cacheProgress(pending);
+  syncProgress();
+}
+async function syncProgress() {
+  if (syncing || !pending || !playerId || location.protocol === "file:") return;
+  syncing = true;
+  const record = pending;
+  let success = false;
+  try {
+    const res = await fetch('/api/progression/' + playerId, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(record),keepalive:true,signal:AbortSignal.timeout(8000)});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (pending === record) pending = null;
+    success = true;
+  } catch(e) { console.warn('Cloud save pending; local copy retained:', e.message); }
+  finally { syncing = false; if (success && pending) syncProgress(); }
+}
+async function startProgress() {
+  resetGame();
+  let local;
+  try {
+    playerId = localStorage.getItem('thiago.player.v1');
+    if (!/^[a-f0-9-]{36}$/i.test(playerId || '')) {
+      playerId = crypto.randomUUID(); localStorage.setItem('thiago.player.v1',playerId);
+    }
+    local = JSON.parse(localStorage.getItem(progressKey) || 'null');
+  } catch(e) { console.warn('Browser persistence unavailable:',e); }
+  let remote;
+  if (playerId && location.protocol !== 'file:') {
+    try { const res = await fetch('/api/progression/' + playerId,{cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if (res.ok) remote = await res.json();
+    } catch(e) { console.warn('Cloud load unavailable:',e.message); }
+  }
+  const chosen = remote && Number(remote.revision) > Number(local?.revision || 0) ? remote : local;
+  if (chosen?.state) {
+    try { restoreProgress(chosen.state); revision = Number(chosen.revision); cacheProgress(chosen); }
+    catch(e) { console.warn('Invalid saved progress:',e); resetGame(); }
+  }
+  progressReady = true;
+  if (chosen === local && local?.state) { pending = local; syncProgress(); }
+  connectGloves();
+}
+setInterval(syncProgress, 5000);
+startProgress();
 

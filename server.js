@@ -51,6 +51,7 @@ if (USE_BUILTIN_BROKER) {
 const app = express();
 app.use(express.static(path.join(__dirname, "public")));
 app.use(express.json({ limit: "8kb" }));
+require("./progression").registerProgression(app, db);
 
 app.get("/api/health", async (req, res) => {
   if (!db) return res.json({ ok: true, database: "not configured" });
